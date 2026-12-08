@@ -1,0 +1,21 @@
+# Tasks: ReelDrop V1
+
+- [x] **Task 1: Install Rust & update planning artifacts**
+  - Installed `rust 1.100.1` via Homebrew; updated `SPEC.md` and created `tasks/plan.md` & `tasks/todo.md`
+- [x] **Task 2: Scaffold Tauri v2 + React + TypeScript + Vite + Tailwind CSS v4**
+  - Created `package.json`, `tsconfig.json`, `vite.config.ts`, `index.html`, `.gitignore`
+  - Generated `app-icon-source.png`, `tray-template.png`, `tray-color.png`, and `tauri icon` assets
+  - Configured `src-tauri/Cargo.toml`, `build.rs`, `tauri.conf.json`, `capabilities/default.json`
+- [x] **Task 3: Implement Rust backend modules & unit tests**
+  - `settings.rs`, `binaries.rs`, `ytdlp/{mod,args,parser,runner}.rs`, `queue.rs`, `tray.rs`, `lib.rs`, `main.rs`
+  - Verified `cargo check` (0 errors, 0 warnings) and `cargo test` (`11/11` passed)
+- [x] **Task 4: Implement Apple HIG frontend (Main Window + Popover) & unit tests**
+  - `src/styles/index.css`, `src/types/ipc.ts`, `src/lib/{tauri,formats,utils}.ts`
+  - `src/components/ui/*`, `download/*`, `queue/*`, `popover/*`, `settings/*`
+  - Verified `npx tsc --noEmit`, `npm test` (`5/5` passed), `npm run build`
+- [x] **Task 5: Configure cross-platform GitHub Actions workflow**
+  - Created `.github/workflows/release.yml` for `macos-latest` (`aarch64-apple-darwin`) and `windows-latest` (`x86_64-pc-windows-msvc`)
+- [x] **Task 6: Full verification & live macOS end-to-end check**
+  - Built `ReelDrop.app` (`16.74 MiB`) and `ReelDrop_0.1.0_aarch64.dmg` (`5.29 MiB`)
+  - Verified live `yt-dlp` `--dump-single-json`, `--progress-template`, and `ffmpeg` merge
+  - Launched `ReelDrop.app` on macOS Apple Silicon
