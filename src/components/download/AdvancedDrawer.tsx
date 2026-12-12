@@ -227,14 +227,15 @@ export function AdvancedDrawer({
           </label>
           <div className="flex items-center gap-2 rounded-[9px] border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1.5">
             <label htmlFor="sub-langs-input" className="text-xs font-medium whitespace-nowrap">
-              Sub Langs:
+              Subtitle languages
             </label>
             <input
               id="sub-langs-input"
               type="text"
               value={options.subLangs}
               onChange={(e) => onChange({ subLangs: e.target.value })}
-              placeholder="en.*,ja"
+              placeholder="Auto (English first)"
+              title="Leave blank for one track, including automatic captions. Or enter codes like en,ja."
               className="h-6 w-full bg-transparent text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none"
             />
           </div>

@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { BROWSER_OPTIONS } from '@/lib/formats';
 import {
   AlertCircle,
   CheckCircle2,
@@ -22,9 +24,71 @@ interface QueueItemRowProps {
   onPause: (id: string) => void;
   onResume: (id: string) => void;
   onCancel: (id: string) => void;
-  onRetry: (id: string) => void;
+  onRetry: (id: string, browser?: string) => Promise<void>;
   onRemove: (id: string) => void;
   onReveal: (path: string) => void;
+}
+
+function needsYouTubeSignIn(job: DownloadJob) {
+  if (job.status !== 'error' || !/sign in to confirm/i.test(job.error ?? '')) return false;
+  try {
+    const { protocol, hostname } = new URL(job.request.url);
+    return ['http:', 'https:'].includes(protocol) &&
+      (hostname === 'youtu.be' || hostname === 'youtube.com' || hostname.endsWith('.youtube.com'));
+  } catch {
+    return false;
+  }
+}
+
+function SignInRetry({ job, onRetry }: Pick<QueueItemRowProps, 'job' | 'onRetry'>) {
+  const [browser, setBrowser] = useState('');
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+
+  const retry = async () => {
+    if (!browser || pending) return;
+    setPending(true);
+    setError('');
+    try {
+      await onRetry(job.id, browser);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2 rounded-lg bg-[var(--bg-surface)] p-3 text-[12.5px]">
+      <p className="font-semibold">YouTube needs you to sign in</p>
+      <p className="text-[var(--text-secondary)]">
+        Open this video in your browser and complete YouTube’s verification. Choose that browser
+        below to let yt-dlp read its cookies for this attempt only.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          aria-label="Signed-in browser"
+          className="h-8 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-2"
+          value={browser}
+          disabled={pending}
+          onChange={(event) => setBrowser(event.target.value)}
+        >
+          <option value="">Choose browser…</option>
+          {BROWSER_OPTIONS.filter((b) => b.value !== 'none').map((b) => (
+            <option key={b.value} value={b.value}>{b.label}</option>
+          ))}
+        </select>
+        <Button size="sm" variant="primary" disabled={!browser || pending} onClick={retry}>
+          Retry with cookies
+        </Button>
+      </div>
+      {error && <p role="alert" className="text-[var(--status-error)]">{error}</p>}
+      <details className="text-[var(--text-secondary)]">
+        <summary className="cursor-pointer">Error details</summary>
+        <p className="mt-1 break-words">{job.error}</p>
+      </details>
+    </div>
+  );
 }
 
 function StatusBadge({ status, detail }: { status: JobStatus; detail: string }) {
@@ -61,7 +125,7 @@ function StatusBadge({ status, detail }: { status: JobStatus; detail: string }) 
       return (
         <Badge tone="success">
           <CheckCircle2 className="h-3 w-3" />
-          Completed
+          {detail || 'Completed'}
         </Badge>
       );
     case 'paused':
@@ -97,6 +161,7 @@ export function QueueItemRow({
   onRemove,
   onReveal,
 }: QueueItemRowProps) {
+  const signIn = needsYouTubeSignIn(job);
   const isActive =
     job.status === 'fetching_info' ||
     job.status === 'queued' ||
@@ -217,13 +282,14 @@ export function QueueItemRow({
             <span>ETA {job.eta}</span>
             <span>{job.sizeLabel}</span>
           </div>
-          {job.error && (
+          {job.error && !signIn && (
             <span className="max-w-[55%] truncate text-[var(--status-error)]" title={job.error}>
               {job.error}
             </span>
           )}
         </div>
       </div>
+      {signIn && <SignInRetry job={job} onRetry={onRetry} />}
     </div>
   );
 }

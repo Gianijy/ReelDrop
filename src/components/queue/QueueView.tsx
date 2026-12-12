@@ -12,7 +12,7 @@ interface QueueViewProps {
   onPause: (id: string) => void;
   onResume: (id: string) => void;
   onCancel: (id: string) => void;
-  onRetry: (id: string) => void;
+  onRetry: (id: string, browser?: string) => Promise<void>;
   onRemove: (id: string) => void;
   onReveal: (path: string) => void;
   onGoToDownload: () => void;

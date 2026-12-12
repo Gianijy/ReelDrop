@@ -105,6 +105,18 @@ pub fn split_extra_args(input: &str) -> Vec<String> {
     args
 }
 
+// Finder-launched apps often lack Homebrew in PATH. Give yt-dlp the
+// runtime directly, without changing PATH for other child processes.
+pub fn runtime_args() -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    for path in ["/opt/homebrew/bin/deno", "/usr/local/bin/deno"] {
+        if Path::new(path).is_file() {
+            return vec!["--js-runtimes".into(), format!("deno:{path}")];
+        }
+    }
+    Vec::new()
+}
+
 pub fn build_download_args(req: &DownloadRequest, ffmpeg_dir: Option<&Path>) -> Vec<String> {
     let mut args = vec![
         "--newline".to_string(),
@@ -122,6 +134,8 @@ pub fn build_download_args(req: &DownloadRequest, ffmpeg_dir: Option<&Path>) -> 
         "--print".to_string(),
         "after_move:REELDROP_FINAL|%(filepath)s".to_string(),
     ];
+
+    args.extend(runtime_args());
 
     if let Some(dir) = ffmpeg_dir {
         args.push("--ffmpeg-location".to_string());
@@ -188,14 +202,12 @@ pub fn build_download_args(req: &DownloadRequest, ffmpeg_dir: Option<&Path>) -> 
 
     if req.write_subs || req.embed_subs {
         args.push("--write-subs".to_string());
-        let langs = req
-            .sub_langs
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or("en.*");
-        args.push("--sub-langs".to_string());
-        args.push(langs.to_string());
+        args.push("--write-auto-subs".to_string());
+        // With no filter yt-dlp picks one track, preferring published English.
+        if let Some(langs) = req.sub_langs.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            args.push("--sub-langs".to_string());
+            args.push(langs.to_string());
+        }
     }
 
     if req.embed_subs {
@@ -324,6 +336,36 @@ mod tests {
             cookies_from_browser: None,
             limit_rate: None,
             extra_args: None,
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_subtitle_download_uses_homebrew_deno_when_installed() {
+        let mut req = base_request();
+        req.write_subs = true;
+        req.embed_subs = true;
+        let args = build_download_args(&req, None);
+        if let Some(path) = ["/opt/homebrew/bin/deno", "/usr/local/bin/deno"]
+            .into_iter().find(|p| Path::new(p).is_file())
+        {
+            assert!(args.windows(2).any(|w| w[0] == "--js-runtimes" && w[1] == format!("deno:{path}")));
+        }
+        assert!(args.contains(&"--embed-subs".to_string()));
+        assert!(!args.contains(&"--sub-langs".into()));
+    }
+
+    #[test]
+    fn subtitle_requests_include_auto_captions_without_requesting_all_translations() {
+        for (write, embed) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut req = base_request();
+            req.write_subs = write;
+            req.embed_subs = embed;
+            let args = build_download_args(&req, None);
+            assert_eq!(args.contains(&"--write-auto-subs".into()), write || embed);
+            assert_eq!(args.contains(&"--write-subs".into()), write || embed);
+            assert_eq!(args.contains(&"--embed-subs".into()), embed);
+            assert!(!args.contains(&"--sub-langs".into()));
         }
     }
 

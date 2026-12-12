@@ -90,9 +90,10 @@ async fn resume_download(
 async fn retry_download(
     app: AppHandle,
     queue: tauri::State<'_, QueueManager>,
+    browser: Option<String>,
     id: String,
 ) -> Result<(), String> {
-    queue.retry_job(&app, &id).await
+    queue.retry_job(&app, &id, browser).await
 }
 
 #[tauri::command]

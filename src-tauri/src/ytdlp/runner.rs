@@ -24,7 +24,8 @@ pub async fn inspect_url(
     cookies_from_browser: Option<&str>,
 ) -> Result<MediaInfo, String> {
     let mut cmd = create_command(ytdlp_path);
-    cmd.arg("--dump-single-json")
+    cmd.args(super::args::runtime_args())
+        .arg("--dump-single-json")
         .arg("--no-warnings")
         .arg("--playlist-end")
         .arg("50");

@@ -34,7 +34,8 @@ export const api = {
   cancelDownload: (id: string) => invoke<void>('cancel_download', { id }),
   pauseDownload: (id: string) => invoke<void>('pause_download', { id }),
   resumeDownload: (id: string) => invoke<void>('resume_download', { id }),
-  retryDownload: (id: string) => invoke<void>('retry_download', { id }),
+  retryDownload: (id: string, browser?: string) =>
+    invoke<void>('retry_download', { id, browser: browser ?? null }),
   removeDownload: (id: string) => invoke<void>('remove_download', { id }),
   clearFinishedDownloads: () => invoke<void>('clear_finished_downloads'),
   pauseAllDownloads: () => invoke<void>('pause_all_downloads'),

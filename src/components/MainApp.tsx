@@ -72,7 +72,7 @@ export function MainApp() {
     customFormatId: '',
     writeSubs: false,
     embedSubs: false,
-    subLangs: 'en.*',
+    subLangs: '',
     embedMetadata: false,
     embedThumbnail: false,
     sponsorblockRemove: [],
@@ -379,7 +379,7 @@ export function MainApp() {
                 onPause={(id) => api.pauseDownload(id)}
                 onResume={(id) => api.resumeDownload(id)}
                 onCancel={(id) => api.cancelDownload(id)}
-                onRetry={(id) => api.retryDownload(id)}
+                onRetry={api.retryDownload}
                 onRemove={(id) => api.removeDownload(id)}
                 onReveal={(path) => api.revealFile(path)}
                 onGoToDownload={() => setActiveTab('download')}

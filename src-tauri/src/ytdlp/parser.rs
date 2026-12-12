@@ -66,6 +66,7 @@ pub enum ParsedLine {
     MergingDestination(String),
     Destination(String),
     FinalFile(String),
+    NoSubtitles,
     ErrorLine(String),
     Ignore,
 }
@@ -142,6 +143,12 @@ pub fn parse_output_line(line: &str) -> ParsedLine {
         if !p.is_empty() && p != "NA" {
             return ParsedLine::FinalFile(p.to_string());
         }
+    }
+
+    if trimmed.starts_with("[info] There are no subtitles for the requested languages")
+        || trimmed.starts_with("[EmbedSubtitle] There aren't any subtitles to embed")
+    {
+        return ParsedLine::NoSubtitles;
     }
 
     if trimmed.starts_with("[info]") {
@@ -396,6 +403,16 @@ fn parse_subtitles(source: &Value) -> Vec<SubtitleTrack> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_subtitles_is_not_a_merge_step() {
+        for line in [
+            "[info] There are no subtitles for the requested languages",
+            "[EmbedSubtitle] There aren't any subtitles to embed",
+        ] {
+            assert_eq!(parse_output_line(line), ParsedLine::NoSubtitles);
+        }
+    }
 
     #[test]
     fn parses_progress_template_line() {

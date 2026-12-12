@@ -40,6 +40,8 @@ pub enum CancelReason {
 pub struct DownloadJob {
     pub id: String,
     pub request: DownloadRequest,
+    #[serde(skip)]
+    retry_browser: Option<String>,
     pub title: String,
     pub uploader: Option<String>,
     pub thumbnail: Option<String>,
@@ -52,6 +54,42 @@ pub struct DownloadJob {
     pub output_path: Option<String>,
     pub error: Option<String>,
     pub created_at: String,
+}
+
+impl DownloadJob {
+    fn prepare_retry(&mut self, browser: Option<String>) -> Result<(), String> {
+        if !matches!(self.status, JobStatus::Error | JobStatus::Canceled) {
+            return Err("This download is no longer available for retry.".into());
+        }
+        if let Some(name) = browser.as_deref() {
+            let url = reqwest::Url::parse(&self.request.url).map_err(|_| "Invalid video URL")?;
+            let host = url.host_str().unwrap_or_default();
+            if self.status != JobStatus::Error
+                || !matches!(name, "chrome" | "safari" | "firefox" | "edge")
+                || !matches!(url.scheme(), "https" | "http")
+                || !(matches!(host, "youtube.com" | "youtu.be") || host.ends_with(".youtube.com"))
+                || !self.error.as_deref().unwrap_or_default().to_ascii_lowercase().contains("sign in to confirm")
+            {
+                return Err("Browser retry is unavailable for this download.".into());
+            }
+        }
+        self.retry_browser = browser;
+        self.status = JobStatus::Queued;
+        self.percent = 0.0;
+        self.speed = "—".into();
+        self.eta = "—".into();
+        self.error = None;
+        self.status_detail = "Queued (Retry)".into();
+        Ok(())
+    }
+
+    fn take_attempt(&mut self) -> DownloadRequest {
+        let mut request = self.request.clone();
+        if let Some(browser) = self.retry_browser.take() {
+            request.cookies_from_browser = Some(browser);
+        }
+        request
+    }
 }
 
 #[derive(Default)]
@@ -112,7 +150,7 @@ impl QueueManager {
                         {
                             job.status = JobStatus::FetchingInfo;
                             job.status_detail = "Fetching Info".to_string();
-                            Some((job.id.clone(), job.request.clone()))
+                            Some((job.id.clone(), job.take_attempt()))
                         } else {
                             None
                         }
@@ -158,6 +196,7 @@ impl QueueManager {
             status_detail: "Queued".to_string(),
             output_path: None,
             error: None,
+            retry_browser: None,
             created_at: Utc::now().to_rfc3339(),
         };
 
@@ -234,18 +273,15 @@ impl QueueManager {
         Ok(())
     }
 
-    pub async fn retry_job(&self, app: &AppHandle, id: &str) -> Result<(), String> {
+    pub async fn retry_job(
+        &self,
+        app: &AppHandle,
+        id: &str,
+        browser: Option<String>,
+    ) -> Result<(), String> {
         let mut guard = self.state.lock().await;
-        if let Some(job) = guard.jobs.iter_mut().find(|j| j.id == id) {
-            if matches!(job.status, JobStatus::Error | JobStatus::Canceled) {
-                job.status = JobStatus::Queued;
-                job.percent = 0.0;
-                job.speed = "—".to_string();
-                job.eta = "—".to_string();
-                job.error = None;
-                job.status_detail = "Queued (Retry)".to_string();
-            }
-        }
+        let job = guard.jobs.iter_mut().find(|j| j.id == id).ok_or("Download removed")?;
+        job.prepare_retry(browser)?;
         drop(guard);
         emit_queue(app, &self.state, true).await;
         self.notify.notify_waiters();
@@ -457,6 +493,7 @@ async fn run_download_job(
 
     match exit_status {
         Some(Ok(status)) if status.success() => {
+            let missing_subtitles = tracker.lock().await.missing_subtitles;
             let completed_job = {
                 let mut guard = state.lock().await;
                 let mut found = None;
@@ -465,7 +502,11 @@ async fn run_download_job(
                     job.percent = 100.0;
                     job.speed = "—".to_string();
                     job.eta = "00:00".to_string();
-                    job.status_detail = "Completed".to_string();
+                    job.status_detail = if missing_subtitles {
+                        "Completed · No matching subtitles"
+                    } else {
+                        "Completed"
+                    }.to_string();
                     found = Some(job.clone());
                 }
                 found
@@ -499,6 +540,7 @@ async fn run_download_job(
 
 #[derive(Default)]
 struct StreamTracker {
+    missing_subtitles: bool,
     has_two_streams: bool,
     download_pass: u8,
 }
@@ -535,6 +577,10 @@ async fn handle_process_line(
     let (has_two_streams, download_pass) = {
         let mut t = tracker.lock().await;
         match &parsed {
+            ParsedLine::NoSubtitles => {
+                t.missing_subtitles = true;
+                return;
+            }
             ParsedLine::FormatPlan { is_two_stream } => {
                 t.has_two_streams = *is_two_stream;
             }
@@ -631,7 +677,7 @@ async fn handle_process_line(
                 ParsedLine::ErrorLine(msg) => {
                     job.error = Some(msg);
                 }
-                ParsedLine::Ignore => {}
+                ParsedLine::NoSubtitles | ParsedLine::Ignore => {}
             }
         }
     }
@@ -731,10 +777,8 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn queue_state_transitions_work() {
-        let state = Arc::new(Mutex::new(QueueState::default()));
-        let job = DownloadJob {
+    fn sample_job() -> DownloadJob {
+        DownloadJob {
             id: "job-1".to_string(),
             request: sample_request(),
             title: "Sample".to_string(),
@@ -748,8 +792,35 @@ mod tests {
             status_detail: "Queued".to_string(),
             output_path: None,
             error: None,
+            retry_browser: None,
             created_at: "2026-01-01T00:00:00Z".to_string(),
-        };
+        }
+    }
+
+    #[test]
+    fn browser_retry_only_applies_to_one_youtube_attempt() {
+        let mut job = sample_job();
+        job.status = JobStatus::Error;
+        job.error = Some("[youtube] abc: Sign in to confirm you’re not a bot".into());
+        job.request.url = "https://youtube.com.example.org/abc".into();
+        assert!(job.prepare_retry(Some("chrome".into())).is_err());
+        job.request.url = "https://youtu.be/abc".into();
+        assert!(job.prepare_retry(Some("chrome:other-profile".into())).is_err());
+        assert_eq!(job.status, JobStatus::Error);
+        job.request.embed_subs = true;
+        job.prepare_retry(Some("firefox".into())).unwrap();
+        assert_eq!(job.status, JobStatus::Queued);
+        assert!(job.prepare_retry(Some("chrome".into())).is_err());
+        let attempt = job.take_attempt();
+        assert!(attempt.embed_subs);
+        assert_eq!(attempt.cookies_from_browser.as_deref(), Some("firefox"));
+        assert!(job.take_attempt().cookies_from_browser.is_none());
+    }
+
+    #[tokio::test]
+    async fn queue_state_transitions_work() {
+        let state = Arc::new(Mutex::new(QueueState::default()));
+        let job = sample_job();
         state.lock().await.jobs.push(job);
 
         {
