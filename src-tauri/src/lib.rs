@@ -36,8 +36,8 @@ async fn inspect_url(
 
 #[tauri::command]
 async fn preview_command(app: AppHandle, request: DownloadRequest) -> Result<String, String> {
-    let ffmpeg_dir = resolve_binary_path(&app, "ffmpeg")
-        .and_then(|(p, _)| p.parent().map(|d| d.to_path_buf()));
+    let ffmpeg_dir =
+        resolve_binary_path(&app, "ffmpeg").and_then(|(p, _)| p.parent().map(|d| d.to_path_buf()));
     let args = build_download_args(&request, ffmpeg_dir.as_deref());
     Ok(format_command_preview("yt-dlp", &args))
 }
@@ -230,31 +230,9 @@ struct DirectoryListing {
     current_path: String,
     parent_path: Option<String>,
     entries: Vec<FolderEntry>,
-    shortcuts: Vec<FolderShortcut>,
 }
 
-fn resolve_existing_directory(path: Option<&str>) -> PathBuf {
-    let fallback = dirs::download_dir()
-        .or_else(dirs::home_dir)
-        .unwrap_or_else(|| PathBuf::from("/"));
-
-    let candidate = match path.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(p) => PathBuf::from(p),
-        None => return fallback,
-    };
-
-    let mut current = candidate.as_path();
-    loop {
-        if current.is_dir() {
-            return std::fs::canonicalize(current).unwrap_or_else(|_| current.to_path_buf());
-        }
-        match current.parent() {
-            Some(parent) => current = parent,
-            None => return fallback,
-        }
-    }
-}
-
+#[tauri::command]
 fn collect_folder_shortcuts() -> Vec<FolderShortcut> {
     let candidates: Vec<(&str, &str, Option<PathBuf>)> = vec![
         ("Home", "home", dirs::home_dir()),
@@ -277,15 +255,11 @@ fn collect_folder_shortcuts() -> Vec<FolderShortcut> {
         .into_iter()
         .filter_map(|(label, kind, maybe_path)| {
             let p = maybe_path?;
-            if p.is_dir() {
-                Some(FolderShortcut {
-                    label: label.to_string(),
-                    path: p.to_string_lossy().to_string(),
-                    kind: kind.to_string(),
-                })
-            } else {
-                None
-            }
+            Some(FolderShortcut {
+                label: label.to_string(),
+                path: p.to_string_lossy().into_owned(),
+                kind: kind.to_string(),
+            })
         })
         .collect()
 }
@@ -294,21 +268,31 @@ fn list_directory_sync(
     path: Option<String>,
     include_hidden: bool,
 ) -> Result<DirectoryListing, String> {
-    let resolved = resolve_existing_directory(path.as_deref());
+    let resolved = path
+        .filter(|p| !p.trim().is_empty())
+        .map(PathBuf::from)
+        .or_else(dirs::download_dir)
+        .or_else(dirs::home_dir)
+        .ok_or("No default directory available")?;
+    if !resolved.is_absolute() {
+        return Err("Enter an absolute folder path".into());
+    }
     let read_dir = std::fs::read_dir(&resolved)
         .map_err(|e| format!("Failed to read directory {}: {e}", resolved.display()))?;
 
     let mut entries = Vec::new();
     for item in read_dir.flatten() {
-        let entry_path = item.path();
-        if !entry_path.is_dir() {
-            continue;
-        }
         let name = item.file_name().to_string_lossy().to_string();
         let is_hidden = name.starts_with('.');
         if !include_hidden && is_hidden {
             continue;
         }
+        // Use the type from readdir. Only symlinks need a target lookup.
+        let Ok(kind) = item.file_type() else { continue };
+        if !kind.is_dir() && !(kind.is_symlink() && item.path().is_dir()) {
+            continue;
+        }
+        let entry_path = item.path();
         entries.push(FolderEntry {
             name,
             path: entry_path.to_string_lossy().to_string(),
@@ -327,7 +311,6 @@ fn list_directory_sync(
         current_path: resolved.to_string_lossy().to_string(),
         parent_path: resolved.parent().map(|p| p.to_string_lossy().to_string()),
         entries,
-        shortcuts: collect_folder_shortcuts(),
     })
 }
 
@@ -342,8 +325,8 @@ fn create_folder_sync(parent_path: String, name: String) -> Result<String, Strin
         return Err("Invalid folder name".to_string());
     }
 
-    let parent = PathBuf::from(parent_path.trim());
-    if !parent.is_dir() {
+    let parent = PathBuf::from(&parent_path);
+    if !parent.is_absolute() || !parent.is_dir() {
         return Err(format!("Parent directory does not exist: {parent_path}"));
     }
 
@@ -372,85 +355,33 @@ async fn create_folder(parent_path: String, name: String) -> Result<String, Stri
 
 #[tauri::command]
 async fn pick_directory(
-    app: AppHandle,
+    window: tauri::WebviewWindow,
     default_path: Option<String>,
 ) -> Result<Option<String>, String> {
-    // Validate directory existence off the main thread so slow/stale mounts never stall UI.
-    let valid_dir = tokio::task::spawn_blocking(move || {
-        default_path
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty() && std::path::PathBuf::from(s).is_dir())
-    })
-    .await
-    .ok()
-    .flatten();
-
-    let (tx, rx) = tokio::sync::oneshot::channel::<Option<String>>();
-
-    #[cfg(target_os = "macos")]
-    {
-        let _ = (app, tx, rx);
-        let script = r#"
-on run argv
-    set targetPath to item 1 of argv
-    activate
-    if targetPath is not "" then
-        set chosen to choose folder with prompt "Choose Download Folder" default location (POSIX file targetPath)
-    else
-        set chosen to choose folder with prompt "Choose Download Folder"
-    end if
-    return POSIX path of chosen
-end run
-"#;
-        let output = tokio::process::Command::new("/usr/bin/osascript")
-            .arg("-e")
-            .arg(script)
-            .arg(valid_dir.unwrap_or_default())
-            .output()
-            .await
-            .map_err(|e| format!("Failed to launch folder picker: {e}"))?;
-
-        if output.status.success() {
-            let raw = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            let cleaned = if raw.len() > 1 {
-                raw.trim_end_matches('/').to_string()
-            } else {
-                raw
-            };
-            return Ok(if cleaned.is_empty() {
-                None
-            } else {
-                Some(cleaned)
-            });
-        }
-
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        if stderr.contains("-128") || stderr.contains("User canceled") {
-            return Ok(None);
-        }
-        return Err(format!("Folder picker error: {}", stderr.trim()));
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let mut builder = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Choose Download Folder")
+        .set_can_create_directories(true);
+    // Let the native panel handle the starting location without a blocking mount probe.
+    if let Some(dir) = default_path.map(PathBuf::from).filter(|p| p.is_absolute()) {
+        builder = builder.set_directory(dir);
     }
-
-    #[cfg(not(target_os = "macos"))]
-    {
-        use tauri_plugin_dialog::DialogExt;
-
-        let mut builder = app
-            .dialog()
-            .file()
-            .set_title("Choose Download Folder")
-            .set_can_create_directories(true);
-        if let Some(dir) = valid_dir {
-            builder = builder.set_directory(dir);
-        }
-        builder.pick_folder(move |folder| {
-            let path = folder
-                .and_then(|f| f.into_path().ok())
-                .map(|p| p.to_string_lossy().into_owned());
-            let _ = tx.send(path);
-        });
-        Ok(rx.await.unwrap_or(None))
-    }
+    builder.pick_folder(move |folder| {
+        let _ = tx.send(folder);
+    });
+    rx.await
+        .map_err(|_| "Folder picker closed unexpectedly")?
+        .map(|folder| {
+            folder
+                .into_path()
+                .map(|path| path.to_string_lossy().into_owned())
+                .map_err(|e| e.to_string())
+        })
+        .transpose()
 }
 
 #[cfg(target_os = "macos")]
@@ -587,6 +518,7 @@ pub fn run() {
             hide_popover,
             reveal_file,
             open_downloads_folder,
+            collect_folder_shortcuts,
             list_directory,
             create_folder,
             pick_directory,
@@ -626,6 +558,14 @@ mod dir_tests {
     }
 
     #[test]
+    fn unavailable_destination_does_not_silently_select_its_parent() {
+        let root = make_temp_dir("missing");
+        let missing = root.join("missing");
+        assert!(list_directory_sync(Some(missing.to_string_lossy().into_owned()), false).is_err());
+        std::fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
     fn list_directory_filters_files_and_hidden_and_sorts() {
         let root = make_temp_dir("list");
         std::fs::create_dir_all(root.join("zebra")).unwrap();
@@ -639,7 +579,11 @@ mod dir_tests {
 
         let with_hidden =
             list_directory_sync(Some(root.to_string_lossy().to_string()), true).unwrap();
-        let hidden_names: Vec<&str> = with_hidden.entries.iter().map(|e| e.name.as_str()).collect();
+        let hidden_names: Vec<&str> = with_hidden
+            .entries
+            .iter()
+            .map(|e| e.name.as_str())
+            .collect();
         assert_eq!(hidden_names, vec![".hidden_dir", "Alpha", "zebra"]);
 
         let _ = std::fs::remove_dir_all(&root);

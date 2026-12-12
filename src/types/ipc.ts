@@ -152,5 +152,4 @@ export interface DirectoryListing {
   currentPath: string;
   parentPath: string | null;
   entries: FolderEntry[];
-  shortcuts: FolderShortcut[];
 }

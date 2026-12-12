@@ -441,13 +441,7 @@ export function MainApp() {
         }
         initialPath={folderPicker.initialPath}
         onOpenChange={(open) => setFolderPicker((prev) => ({ ...prev, open }))}
-        onSelect={(chosen) => void applyPickedFolder(folderPicker.target, chosen)}
-        onUseSystemPicker={async () => {
-          const chosen = await api.pickDirectory(folderPicker.initialPath);
-          if (chosen) {
-            await applyPickedFolder(folderPicker.target, chosen);
-          }
-        }}
+        onSelect={(chosen) => applyPickedFolder(folderPicker.target, chosen)}
       />
     </div>
   );

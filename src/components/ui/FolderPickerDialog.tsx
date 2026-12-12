@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import {
   ArrowUp,
@@ -27,8 +27,7 @@ interface FolderPickerDialogProps {
   title?: string;
   initialPath?: string;
   onOpenChange: (open: boolean) => void;
-  onSelect: (path: string) => void;
-  onUseSystemPicker?: () => Promise<void> | void;
+  onSelect: (path: string) => Promise<void> | void;
 }
 
 function ShortcutIcon({ kind }: { kind: string }) {
@@ -57,7 +56,6 @@ export const FolderPickerDialog: React.FC<FolderPickerDialogProps> = ({
   initialPath,
   onOpenChange,
   onSelect,
-  onUseSystemPicker,
 }) => {
   const [listing, setListing] = useState<DirectoryListing | null>(null);
   const [pathInput, setPathInput] = useState(initialPath ?? '');
@@ -71,32 +69,50 @@ export const FolderPickerDialog: React.FC<FolderPickerDialogProps> = ({
   const [newFolderName, setNewFolderName] = useState('');
   const [creatingError, setCreatingError] = useState<string | null>(null);
 
-  const loadDirectory = useCallback(
-    async (targetPath?: string, includeHidden = showHidden) => {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await api.listDirectory(targetPath, includeHidden);
-        setListing(res);
-        setPathInput(res.currentPath);
-        setSelectedPath(null);
-        setFilterQuery('');
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [showHidden],
-  );
+  const [shortcuts, setShortcuts] = useState<FolderShortcut[]>([]);
+  const [picking, setPicking] = useState(false);
+  const [pickError, setPickError] = useState<string | null>(null);
+  const request = useRef(0);
 
-  useEffect(() => {
-    if (!open) return;
+  const loadDirectory = useCallback(async (targetPath: string | undefined, hidden: boolean) => {
+    const id = ++request.current;
+    setLoading(true);
+    setListing(null);
+    setPathInput(targetPath ?? '');
+    setSelectedPath(null);
+    setFilterQuery('');
     setCreatingFolder(false);
     setNewFolderName('');
     setCreatingError(null);
-    void loadDirectory(initialPath, showHidden);
-  }, [open, initialPath, showHidden, loadDirectory]);
+    setShowHidden(hidden);
+    setError(null);
+    setPickError(null);
+    try {
+      const res = await api.listDirectory(targetPath, hidden);
+      if (id !== request.current) return;
+      setListing(res);
+      setPathInput(res.currentPath);
+    } catch (err) {
+      if (id === request.current) setError(String(err));
+    } finally {
+      if (id === request.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    void api.folderShortcuts().then((items) => {
+      if (active) setShortcuts(items);
+    }).catch(() => { /* Path entry remains available. */ });
+    void loadDirectory(initialPath, false);
+    return () => {
+      active = false;
+      request.current++;
+      setListing(null);
+      setSelectedPath(null);
+    };
+  }, [open, initialPath, loadDirectory]);
 
   const filteredEntries = useMemo(() => {
     if (!listing) return [];
@@ -119,24 +135,33 @@ export const FolderPickerDialog: React.FC<FolderPickerDialogProps> = ({
     const trimmed = newFolderName.trim();
     if (!trimmed) return;
     setCreatingError(null);
+    const id = request.current;
     try {
       const createdPath = await api.createFolder(listing.currentPath, trimmed);
-      setCreatingFolder(false);
-      setNewFolderName('');
-      await loadDirectory(createdPath, showHidden);
+      if (id === request.current) await loadDirectory(createdPath, showHidden);
     } catch (err) {
-      setCreatingError(err instanceof Error ? err.message : String(err));
+      if (id === request.current) setCreatingError(err instanceof Error ? err.message : String(err));
     }
   };
 
-  const handleConfirm = () => {
-    if (!effectiveSelection) return;
-    onSelect(effectiveSelection);
-    onOpenChange(false);
+  const handleConfirm = async (native: boolean) => {
+    if (picking) return;
+    setPicking(true);
+    setPickError(null);
+    try {
+      const path = native ? await api.pickDirectory(listing?.currentPath) : effectiveSelection;
+      if (!path) return;
+      await onSelect(path);
+      onOpenChange(false);
+    } catch (err) {
+      setPickError(String(err));
+    } finally {
+      setPicking(false);
+    }
   };
 
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Root open={open} onOpenChange={(next) => { if (!picking) onOpenChange(next); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px]" />
         <Dialog.Content
@@ -166,7 +191,7 @@ export const FolderPickerDialog: React.FC<FolderPickerDialogProps> = ({
               variant="secondary"
               size="icon"
               disabled={!listing?.parentPath || loading}
-              onClick={() => listing?.parentPath && void loadDirectory(listing.parentPath)}
+              onClick={() => listing?.parentPath && void loadDirectory(listing.parentPath, showHidden)}
               title="Go to parent folder"
               aria-label="Parent folder"
             >
@@ -192,6 +217,7 @@ export const FolderPickerDialog: React.FC<FolderPickerDialogProps> = ({
                 setCreatingFolder((v) => !v);
                 setCreatingError(null);
               }}
+              disabled={!listing}
               title="Create new folder"
             >
               <FolderPlus className="h-3.5 w-3.5" />
@@ -202,7 +228,8 @@ export const FolderPickerDialog: React.FC<FolderPickerDialogProps> = ({
               type="button"
               variant={showHidden ? 'primary' : 'ghost'}
               size="icon"
-              onClick={() => setShowHidden((v) => !v)}
+              disabled={!listing}
+              onClick={() => listing && void loadDirectory(listing.currentPath, !showHidden)}
               title={showHidden ? 'Hide hidden folders' : 'Show hidden folders'}
               aria-label="Toggle hidden folders"
             >
@@ -254,13 +281,13 @@ export const FolderPickerDialog: React.FC<FolderPickerDialogProps> = ({
                 Favorites
               </div>
               <div className="mt-1 space-y-0.5">
-                {listing?.shortcuts.map((shortcut: FolderShortcut) => {
-                  const isActive = listing.currentPath === shortcut.path;
+                {shortcuts.map((shortcut: FolderShortcut) => {
+                  const isActive = listing?.currentPath === shortcut.path;
                   return (
                     <button
                       key={shortcut.path}
                       type="button"
-                      onClick={() => void loadDirectory(shortcut.path)}
+                      onClick={() => void loadDirectory(shortcut.path, showHidden)}
                       className={cn(
                         'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] transition-colors',
                         isActive
@@ -319,7 +346,7 @@ export const FolderPickerDialog: React.FC<FolderPickerDialogProps> = ({
                         role="option"
                         aria-selected={isSelected}
                         onClick={() => setSelectedPath(entry.path)}
-                        onDoubleClick={() => void loadDirectory(entry.path)}
+                        onDoubleClick={() => void loadDirectory(entry.path, showHidden)}
                         className={cn(
                           'flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] transition-colors',
                           isSelected
@@ -340,24 +367,21 @@ export const FolderPickerDialog: React.FC<FolderPickerDialogProps> = ({
             </div>
           </div>
 
+          {pickError && <p role="alert" className="px-4 py-2 text-xs text-[var(--danger)]">{pickError}</p>}
           {/* Footer */}
           <div className="flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-2.5">
             <div className="flex min-w-0 flex-1 items-center gap-2">
-              {onUseSystemPicker && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    onOpenChange(false);
-                    void onUseSystemPicker();
-                  }}
-                  title="Open macOS system folder dialog"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  <span>System Picker…</span>
-                </Button>
-              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={picking}
+                onClick={() => void handleConfirm(true)}
+                title="Open macOS system folder dialog"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>System Picker…</span>
+              </Button>
               <span
                 className="truncate font-mono text-[11.5px] text-[var(--text-tertiary)]"
                 title={effectiveSelection}
@@ -367,15 +391,15 @@ export const FolderPickerDialog: React.FC<FolderPickerDialogProps> = ({
             </div>
 
             <div className="flex shrink-0 items-center gap-2">
-              <Button type="button" variant="secondary" size="sm" onClick={() => onOpenChange(false)}>
+              <Button type="button" variant="secondary" size="sm" disabled={picking} onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
               <Button
                 type="button"
                 variant="primary"
                 size="sm"
-                disabled={!effectiveSelection}
-                onClick={handleConfirm}
+                disabled={!effectiveSelection || picking}
+                onClick={() => void handleConfirm(false)}
               >
                 Select Folder
               </Button>

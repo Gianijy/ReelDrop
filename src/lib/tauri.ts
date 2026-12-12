@@ -6,6 +6,7 @@ import type {
   BinaryDownloadProgress,
   BinaryStatus,
   DirectoryListing,
+  FolderShortcut,
   DownloadJob,
   DownloadRequest,
   HistoryEntry,
@@ -57,6 +58,7 @@ export const api = {
   revealFile: (path: string) => invoke<void>('reveal_file', { path }),
   openDownloadsFolder: () => invoke<void>('open_downloads_folder'),
 
+  folderShortcuts: () => invoke<FolderShortcut[]>('collect_folder_shortcuts'),
   listDirectory: (path?: string, includeHidden?: boolean): Promise<DirectoryListing> =>
     invoke<DirectoryListing>('list_directory', {
       path: path ?? null,
