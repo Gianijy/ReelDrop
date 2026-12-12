@@ -76,10 +76,13 @@ jobs:
           mkdir -p src-tauri/resources/bin
           curl -fL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos" -o src-tauri/resources/bin/yt-dlp
           chmod +x src-tauri/resources/bin/yt-dlp
-          curl -fL "https://evermeet.cx/ffmpeg/getrelease/zip" -o /tmp/ffmpeg.zip
-          unzip -o /tmp/ffmpeg.zip -d src-tauri/resources/bin
-          curl -fL "https://evermeet.cx/ffmpeg/getrelease/ffprobe/zip" -o /tmp/ffprobe.zip
-          unzip -o /tmp/ffprobe.zip -d src-tauri/resources/bin
+          while read -r digest archive; do
+            [[ "$archive" == arm64/* ]] || continue
+            file="$RUNNER_TEMP/${archive##*/}"
+            curl -fsSL "https://ffmpeg.martin-riedl.de/download/macos/$archive" -o "$file"
+            echo "$digest  $file" | shasum -a 256 -c -
+            unzip -jo "$file" "$(basename "$archive" .zip)" -d src-tauri/resources/bin
+          done < src-tauri/ffmpeg-macos.sha256
           chmod +x src-tauri/resources/bin/ffmpeg src-tauri/resources/bin/ffprobe
 
       - name: Bundle yt-dlp & ffmpeg for Windows (x64)

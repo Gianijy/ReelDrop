@@ -3,7 +3,7 @@ use crate::ytdlp::runner::create_command;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -292,6 +292,7 @@ fn extract_binary_from_zip(zip_path: &Path, target_names: &[&str], out_dir: &Pat
     let mut archive =
         zip::ZipArchive::new(file).map_err(|e| format!("Failed to read zip archive: {e}"))?;
 
+    let mut missing = target_names.to_vec();
     for i in 0..archive.len() {
         let mut entry = archive
             .by_index(i)
@@ -306,17 +307,14 @@ fn extract_binary_from_zip(zip_path: &Path, target_names: &[&str], out_dir: &Pat
         else {
             continue;
         };
-        if target_names.contains(&name.as_str()) {
+        if let Some(index) = missing.iter().position(|target| *target == name) {
+            missing.swap_remove(index);
             let dest = out_dir.join(&name);
             let tmp = dest.with_extension("extract.tmp");
             let mut out =
                 fs::File::create(&tmp).map_err(|e| format!("Failed to create {name}: {e}"))?;
-            let mut buf = Vec::new();
-            entry
-                .read_to_end(&mut buf)
-                .map_err(|e| format!("Failed to decompress {name}: {e}"))?;
-            out.write_all(&buf)
-                .map_err(|e| format!("Failed to write {name}: {e}"))?;
+            std::io::copy(&mut entry, &mut out)
+                .map_err(|e| format!("Failed to extract {name}: {e}"))?;
             drop(out);
 
             #[cfg(unix)]
@@ -329,6 +327,63 @@ fn extract_binary_from_zip(zip_path: &Path, target_names: &[&str], out_dir: &Pat
         }
     }
 
+    if !missing.is_empty() {
+        return Err(format!("Archive missing {}", missing.join(", ")));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn verify_archive(path: &Path, expected: &str) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    let mut file = fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut hash = Sha256::new();
+    use std::io::Read;
+    let mut buf = [0u8; 32768];
+    loop {
+        let len = file.read(&mut buf).map_err(|e| e.to_string())?;
+        if len == 0 {
+            break;
+        }
+        hash.update(&buf[..len]);
+    }
+    let actual: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if actual != expected {
+        return Err("FFmpeg archive checksum mismatch. Installation stopped.".into());
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+async fn install_macos_tools(app: &AppHandle, bin_dir: &Path) -> Result<(), String> {
+    let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "amd64" };
+    let stage = tempfile::tempdir_in(bin_dir).map_err(|e| e.to_string())?;
+    let tools = ["ffmpeg", "ffprobe"];
+    for name in tools {
+        let filename = format!("{name}.zip");
+        let (digest, archive) = include_str!("../ffmpeg-macos.sha256")
+            .lines()
+            .filter_map(|line| line.split_once("  "))
+            .find(|(_, path)| path.starts_with(arch) && path.ends_with(&filename))
+            .ok_or_else(|| format!("No {name} build for {arch}"))?;
+        let url = format!("https://ffmpeg.martin-riedl.de/download/macos/{archive}");
+        let zip = stage.path().join(filename);
+        download_file_with_progress(app, name, &url, &zip).await?;
+        let dir = stage.path().to_owned();
+        tokio::task::spawn_blocking(move || {
+            verify_archive(&zip, digest)?;
+            extract_binary_from_zip(&zip, &[name], &dir)
+        }).await.map_err(|e| e.to_string())??;
+        if read_binary_version(&stage.path().join(name), false).await.is_none() {
+            return Err(format!("Downloaded {name} failed its version check"));
+        }
+    }
+
+    // Keep existing tools in place until both replacements have passed validation.
+    for name in tools {
+        fs::rename(stage.path().join(name), bin_dir.join(name))
+            .map_err(|e| format!("Failed to install {name}: {e}"))?;
+    }
     Ok(())
 }
 
@@ -336,30 +391,7 @@ pub async fn download_ffmpeg(app: &AppHandle) -> Result<BinaryStatus, String> {
     let bin_dir = managed_bin_dir(app)?;
 
     #[cfg(target_os = "macos")]
-    {
-        let ffmpeg_zip = bin_dir.join("ffmpeg.zip");
-        let ffprobe_zip = bin_dir.join("ffprobe.zip");
-
-        download_file_with_progress(
-            app,
-            "ffmpeg",
-            "https://evermeet.cx/ffmpeg/getrelease/zip",
-            &ffmpeg_zip,
-        )
-        .await?;
-        extract_binary_from_zip(&ffmpeg_zip, &["ffmpeg"], &bin_dir)?;
-        let _ = fs::remove_file(&ffmpeg_zip);
-
-        download_file_with_progress(
-            app,
-            "ffprobe",
-            "https://evermeet.cx/ffmpeg/getrelease/ffprobe/zip",
-            &ffprobe_zip,
-        )
-        .await?;
-        extract_binary_from_zip(&ffprobe_zip, &["ffprobe"], &bin_dir)?;
-        let _ = fs::remove_file(&ffprobe_zip);
-    }
+    install_macos_tools(app, &bin_dir).await?;
 
     #[cfg(target_os = "windows")]
     {
@@ -402,6 +434,27 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("reeldrop_test_{label}_{nanos}"));
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn rejects_modified_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("test.zip");
+        let expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        fs::write(&file, b"abc").unwrap();
+        verify_archive(&file, expected).unwrap();
+        fs::write(&file, b"abcd").unwrap();
+        assert!(verify_archive(&file, expected).is_err());
+    }
+
+    #[test]
+    fn missing_archive_member_is_an_install_error() {
+        let dir = make_temp_dir("empty_archive");
+        let zip = dir.join("empty.zip");
+        zip::ZipWriter::new(fs::File::create(&zip).unwrap()).finish().unwrap();
+        assert!(extract_binary_from_zip(&zip, &["ffprobe"], &dir).is_err());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
