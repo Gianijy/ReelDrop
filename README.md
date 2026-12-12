@@ -1,237 +1,163 @@
 # ReelDrop
 
-A fast, lightweight, cross-platform desktop GUI for [`yt-dlp`](https://github.com/yt-dlp/yt-dlp), built for **macOS (Apple Silicon)** and **Windows**.
+Download videos, playlists, or audio on **Windows x64** and **Apple Silicon Macs**. Paste a link, choose a format, and follow the download in the queue. ReelDrop uses [yt-dlp](https://github.com/yt-dlp/yt-dlp) to fetch media and [FFmpeg](https://ffmpeg.org/) to merge video, audio, and subtitles.
 
-ReelDrop lets you download videos, playlists, and audio without touching a terminal, memorizing CLI flags, or installing Python.
+**[Find an installer on GitHub Releases](https://github.com/Gianijy/ReelDrop/releases)** · [Windows setup](#install-on-windows) · [Mac setup](#install-on-macos) · [First download](#your-first-download) · [Troubleshooting](#troubleshooting) · [Build from source](#build-from-source)
 
----
+## Install on Windows
 
-## Table of Contents
+For a Windows 10 or 11 PC with an Intel or AMD 64-bit processor, choose the **x64 setup file**. To check your PC, open **Settings → System → About → System type**.
 
-- [Purpose & Features](#purpose--features)
-- [How to Install (For End Users)](#how-to-install-for-end-users)
-- [How to Use](#how-to-use)
-- [How to Clone & Build from Source](#how-to-clone--build-from-source)
-- [Underlying Architecture](#underlying-architecture)
-- [Troubleshooting](#troubleshooting)
+1. Open [ReelDrop Releases](https://github.com/Gianijy/ReelDrop/releases) and expand **Assets** under the newest published release.
+2. Download **one** of the following files. The version number in the filename will vary.
 
----
+   | File ending | When to choose it |
+   | --- | --- |
+   | **`_x64-setup.exe`** | Recommended for a personal PC. Installs for your Windows account. |
+   | `.msi` | Use this if your organization requires a Windows Installer package. |
+   | `.dmg` | For Apple Silicon Macs only. |
 
-## Purpose & Features
+3. Open **File Explorer → Downloads**, double-click the installer, and follow the setup prompts. If Windows shows a security warning, check the download source and publisher before proceeding. On a managed PC, ask your administrator.
+4. Open **Start**, search for **ReelDrop**, and launch it. Follow the [first-run check](#first-run-check).
 
-[`yt-dlp`](https://github.com/yt-dlp/yt-dlp) is the gold-standard media downloader, but setting up Python, `ffmpeg`, format-selection strings, and container/codec flags is painful—especially when sharing a tool with non-technical friends. **ReelDrop** wraps `yt-dlp` and `ffmpeg` in a native **Tauri v2** desktop app (~17 MB on macOS, no bundled Chromium browser) with sensible defaults out of the box.
+> **No installer listed?** GitHub’s **Code → Download ZIP** and **Source code** archives contain project files. If Releases is empty or the Windows asset is missing, ask the maintainer for the installer or [build it on Windows](#build-from-source). A push to the main branch alone does not publish an installer.
 
-### Highlights
+## Install on macOS
 
-- **Zero-CLI Download Workflow:** Paste any video, playlist, or channel URL, preview thumbnails, title, duration, and available tracks (`--dump-single-json`), pick a preset, and download.
-- **QuickTime & Cross-Platform Safe Defaults:**
-  - **Best Video + Audio (`QuickTime MP4`):** Prioritizes H.264 (`avc1`) video + AAC (`mp4a`) audio merged into `.mp4` so downloads play natively in macOS QuickTime Player, Finder preview, iOS, and Windows.
-  - **1080p MP4:** Balanced H.264 HD preset.
-  - **Audio Only:** Extracts high-quality `MP3`, `M4A`, or `FLAC`.
-  - **Best Raw Quality:** Downloads highest available streams (`bv*+ba/b`, including VP9/AV1 in MKV/WebM).
-- **Menu Bar (macOS) & System Tray (Windows) Quick Popover:**
-  - Click the tray/menu bar icon to open a compact **Quick Download** popover with one-click clipboard paste, preset selection, live active jobs, and quick folder access.
-  - Closing the main window keeps active downloads running in the tray (configurable in **Settings**).
-- **Real-Time Multi-Download Queue & History:**
-  - Configurable concurrent downloads (default: `3`).
-  - Live progress percentage, speed, ETA, file size, and status (`Fetching Info`, `Queued`, `Downloading`, `Merging`, `Completed`, `Paused`, `Canceled`, `Error`).
-  - Pause/resume (`--continue`), cancel, retry, and **Reveal in Finder / Explorer**.
-- **Advanced Options Drawer & Live Command Preview:**
-  - Exact stream format picker (`-f`), subtitles (`--write-subs`, `--embed-subs`, `--sub-langs`), metadata & thumbnail embedding, SponsorBlock removal, chapter splitting, browser cookies (`--cookies-from-browser` for Chrome, Safari, Firefox, Edge, Brave), rate limiting, filename templates, and custom CLI flags.
-  - Live read-only **Generated Command Preview** so you can inspect or copy the exact `yt-dlp` command at any time.
-- **Built-In Binary Manager (`yt-dlp` + `ffmpeg`):**
-  - Automatically detects existing system installs or downloads/updates managed `yt-dlp` and `ffmpeg`/`ffprobe` binaries directly from **Settings → Dependencies & Updates**.
+1. In [Releases](https://github.com/Gianijy/ReelDrop/releases), download the **`_aarch64.dmg`** asset for an Apple Silicon Mac.
+2. Open the disk image and drag **ReelDrop** into **Applications**.
+3. Eject the disk image and launch **ReelDrop** from Applications. If macOS blocks it, verify the source before following [Apple’s guidance for opening apps](https://support.apple.com/en-us/102445).
 
----
+## First-run check
 
-## How to Install (For End Users)
+Open **Settings → Dependencies & Updates** and click **Re-scan**. Release builds are configured to include yt-dlp, FFmpeg, and FFprobe. The installer route needs no Python, Node.js, or Rust setup.
 
-If you just want to use **ReelDrop** without building anything:
+- **Engine Ready** means ReelDrop found yt-dlp and FFmpeg. You can start downloading.
+- If a tool is missing, use its install button, wait for the download to finish, then click **Re-scan**. The app can also use existing system installations.
+- Set **Default Download Folder → Browse…** to a folder you can write to, such as **Downloads**. You can change the destination for an individual download later.
 
-1. Open the repository's **Releases** page on GitHub (`https://github.com/Gianijy/ReelDrop/releases`).
-2. Download the installer for your computer:
-   - **macOS (Apple Silicon — M1/M2/M3/M4+):** Download `ReelDrop_<version>_aarch64.dmg`.
-   - **Windows (64-bit):** Download `ReelDrop_<version>_x64-setup.exe` (recommended) or `ReelDrop_<version>_x64_en-US.msi`.
+## Your first download
 
-### macOS Installation
+1. Copy a link to a single video you have permission to download. A playlist or channel link may queue many videos.
+2. In **Download**, click **Paste** to load the link and inspect it. If you typed the URL or pasted into the text box, click **Inspect**.
+3. Check the title and choose **Best Video + Audio** for a first try. See [presets](#choose-a-preset) for alternatives.
+4. Check **Save To Folder**. Click **Choose…** to change it. Windows opens its folder dialog. On Mac, double-click a folder to enter it, then click **Select Folder**.
+5. Click **Start Download**. In **Queue**, wait for **Completed**. Merging audio and video can take a moment after the transfer reaches 100%.
+6. Click **Reveal** in **History** to locate the file in File Explorer or Finder. Double-click the file to play it.
 
-1. Open the `.dmg` file and drag **ReelDrop** into your **Applications** folder.
-2. Launch **ReelDrop** from Applications or Spotlight.
-   > **Note (Unsigned App Warning):** If macOS says *"ReelDrop cannot be opened because the developer cannot be verified"*, right-click (or Control-click) **ReelDrop.app** in Applications → click **Open** → click **Open** again (or go to **System Settings → Privacy & Security** and click **Open Anyway**).
-3. If `yt-dlp` or `ffmpeg` shows as missing in **Settings → Dependencies & Updates**, click the download/install button inside Settings—no terminal required. (Release builds from CI bundle `yt-dlp`, `ffmpeg`, and `ffprobe` automatically.)
+### Choose a preset
 
-### Windows Installation
+| Preset | Good for |
+| --- | --- |
+| **Best Video + Audio** | Everyday playback. Prefers an MP4 with H.264 video and AAC audio when available. |
+| **1080p MP4** | HD playback when you prefer a smaller file. The preset prioritizes streams up to 1080p. |
+| **Audio Only** | Music or spoken audio. Choose MP3, M4A, or FLAC. |
+| **Best Raw Quality** | Highest available quality. Some players need additional codecs for AV1 or VP9. |
 
-1. Double-click `ReelDrop_<version>_x64-setup.exe`.
-   > **Note (Windows SmartScreen):** If SmartScreen shows *"Windows protected your PC"*, click **More info** → **Run anyway**.
-2. The installer runs for your current Windows user (no administrator password required) and adds **ReelDrop** to the Start Menu and System Tray.
-3. Open **Settings → Dependencies & Updates** if you ever want to update `yt-dlp` to the latest release in one click.
+### Add subtitles
 
----
+Open **Advanced Options & Command Preview** before starting the download.
 
-## How to Use
+- Enable **Embed Subtitles** for a selectable track inside a supported video file. Enable **Download Subtitles** to keep a separate caption file as well.
+- Leave **Subtitle languages** blank to pick one track, preferring English. ReelDrop requests both published and automatic captions. Enter `en,ja` for English and Japanese if available.
+- After downloading, choose a subtitle track in your player. In QuickTime Player, use **View → Subtitles**. If the queue says **No matching subtitles**, the source did not offer a matching track for at least one item.
 
-### 1. Download via the Main Window
+The same panel lets you choose a specific stream, limit the download rate, embed metadata or a thumbnail, split chapters, and remove selected SponsorBlock segments. Leave **Extra CLI Flags** blank unless you understand the options. Only use flags you trust.
 
-1. Copy any supported link (YouTube, Vimeo, Twitch, TikTok, etc.).
-2. Click **Paste** (or press `Cmd+V` on macOS / `Ctrl+V` on Windows) — ReelDrop inserts the link and inspects available formats automatically.
-3. Choose a **Quick Preset** (*Best Video + Audio*, *1080p MP4*, *Audio Only*, or *Best Raw Quality*).
-4. Pick where to save under **Save To Folder → Choose...** and optionally pick a **Filename Template**.
-5. *(Optional)* Expand **Advanced Options & Command Preview** for subtitles, SponsorBlock, browser cookies, or specific video/audio stream selection.
-6. Click **Start Download** and monitor progress in the **Queue** tab.
-7. Completed downloads appear in **History**, where you can reveal the file in Finder/Explorer or re-download.
+### Manage downloads
 
-### 2. Quick Download from the Menu Bar / System Tray
+- **Queue** lets you pause, resume, cancel, or retry. **History → Download again** brings the link back to the Download tab. Check your current settings before starting again.
+- **Settings** controls the default folder, filename template, preset, theme, and number of simultaneous downloads. Try **Uploader - Title** if different channels publish videos with the same title.
+- **Quick Download** opens when you click the ReelDrop icon near the Windows clock or in the Mac menu bar. On Windows, check the hidden icons arrow. Paste a link, choose a preset, and click **Download Now**.
+- If **Keep running in Menu Bar / System Tray when closed** is enabled, closing the window leaves ReelDrop running. Right-click the icon for **Open Full Window**, **Pause / Resume All**, **Open Downloads Folder**, or **Quit ReelDrop**.
 
-1. Click the **ReelDrop** icon in your macOS Menu Bar (top-right) or Windows System Tray (bottom-right).
-2. Click the paste icon to grab a link from your clipboard, pick a preset (**Best MP4**, **Audio MP3**, or **Best Quality**), and click **Download Now**.
-3. Right-click the tray icon for quick actions:
-   - **Open Full Window**
-   - **Quick Paste & Download**
-   - **Pause / Resume All**
-   - **Open Downloads Folder**
-   - **Quit ReelDrop**
-
-### Keyboard Shortcuts
-
-| Action | macOS | Windows |
+| Shortcut | Windows | macOS |
 | --- | --- | --- |
-| Paste & inspect URL | `Cmd + V` | `Ctrl + V` |
-| Open Settings | `Cmd + ,` | `Ctrl + ,` |
-| Dismiss tray popover / dialog | `Esc` | `Esc` |
-
----
-
-## How to Clone & Build from Source
-
-### Prerequisites
-
-#### Common
-- [Git](https://git-scm.com/)
-- [Node.js](https://nodejs.org/) **22+** (includes `npm`)
-- [Rust toolchain](https://rustup.rs/) (`cargo` & `rustc`, stable)
-
-#### macOS (Apple Silicon)
-- Xcode Command Line Tools (`xcode-select --install`)
-- Rust via Homebrew or `rustup`:
-  ```bash
-  brew install rust
-  # or: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-  ```
-- *(Optional for local dev)* Install `yt-dlp` and `ffmpeg` via Homebrew, or let ReelDrop download them inside **Settings → Dependencies & Updates**:
-  ```bash
-  brew install yt-dlp ffmpeg
-  ```
-
-#### Windows (x64)
-- [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the **Desktop development with C++** workload (MSVC + Windows SDK)
-- [WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) (pre-installed on Windows 10/11)
-- Rust via [`rustup-init.exe`](https://rustup.rs/) (`x86_64-pc-windows-msvc`)
-
-### 1. Clone the Repository
-
-```bash
-git clone https://github.com/Gianijy/ReelDrop.git
-cd ReelDrop
-```
-
-### 2. Install Frontend Dependencies
-
-```bash
-npm install
-```
-
-### 3. Run in Development Mode
-
-Starts both the Vite dev server (`http://localhost:1420`) and the native Tauri desktop shell:
-
-```bash
-npm run tauri dev
-```
-
-### 4. Run Tests & Type Checks
-
-```bash
-# TypeScript typecheck, Vitest unit tests, and Vite production build
-npx tsc --noEmit && npm test && npm run build
-
-# Rust compiler check and backend unit tests
-cargo check --manifest-path src-tauri/Cargo.toml
-cargo test --manifest-path src-tauri/Cargo.toml
-```
-
-### 5. Build a Production Installer
-
-```bash
-# macOS Apple Silicon (.app and .dmg)
-npm run tauri build -- --target aarch64-apple-darwin
-
-# Windows x64 (NSIS .exe and WiX .msi)
-npm run tauri build -- --target x86_64-pc-windows-msvc
-```
-
-Built installers are output under `src-tauri/target/<target>/release/bundle/`.
-
-> **CI / Automated Releases:** Pushing a `v*` tag (or running the **CI & Cross-Platform Release** workflow manually in GitHub Actions via `.github/workflows/release.yml`) automatically downloads the latest `yt-dlp` and `ffmpeg`/`ffprobe` into `src-tauri/resources/bin/` and produces draft GitHub Release bundles for both `aarch64-apple-darwin` and `x86_64-pc-windows-msvc`.
-
----
-
-## Underlying Architecture
-
-ReelDrop uses a **Tauri v2** split architecture: a lightweight React UI rendered in the OS native WebView (`WKWebView` on macOS, `WebView2` on Windows) communicating over typed Tauri IPC commands and events with an asynchronous Rust backend (`Tokio`).
-
-```text
-┌────────────────────────────────────────────────────────────────────────┐
-│ Frontend (React 19 + TypeScript + Tailwind CSS v4 + Radix UI)         │
-│                                                                        │
-│  MainApp.tsx (Dock/Taskbar Window)     PopoverApp.tsx (Tray Popover)   │
-│    ├── Download (UrlInput, Preview, SimpleControls, AdvancedDrawer)    │
-│    ├── Queue & History views                                           │
-│    ├── Settings & Dependency Updater                                   │
-│    └── FolderPickerDialog (instant macOS folder browser)               │
-│                          │                                             │
-│                          ▼  src/lib/tauri.ts (invoke / listen)         │
-├────────────────────────────────────────────────────────────────────────┤
-│ Backend (Rust + Tauri v2 + Tokio) — src-tauri/src/                     │
-│                                                                        │
-│  lib.rs          Tauri IPC commands, window lifecycle, macOS app menu  │
-│  tray.rs         Tray icon, popover positioning, tray context menu     │
-│  queue.rs        Concurrent Tokio download worker, cancel/pause, state │
-│  binaries.rs     Hybrid binary resolver + GitHub/Evermeet downloader   │
-│  settings.rs     JSON persistence for settings.json & history.json     │
-│  ytdlp/                                                                │
-│    ├── args.rs   Builds safe CLI arg arrays & QuickTime-safe presets   │
-│    ├── parser.rs Parses --dump-single-json & structured progress lines │
-│    └── runner.rs Spawns yt-dlp directly (no shell, CREATE_NO_WINDOW)   │
-└────────────────────────────────────────────────────────────────────────┘
-```
-
-### Key Design Decisions
-
-1. **No Shell Execution:** `ytdlp/runner.rs` executes `yt-dlp` directly via `tokio::process::Command` with explicit argument vectors (never `sh -c` or `cmd /C`), sets `PYTHONUNBUFFERED=1`, and applies `CREATE_NO_WINDOW` (`0x08000000`) on Windows so console windows never flash.
-2. **Real-Time Progress Streaming:** Downloads run with `--newline --no-quiet --progress --progress-delta 0.2` and custom `--progress-template` tags (`REELDROP_PROG|...`, `REELDROP_PP|...`, `REELDROP_FINAL|...`). Rust streams `stdout` and `stderr` asynchronously line-by-line and emits throttled `queue-updated` events to both the main window and tray popover.
-3. **Hybrid Binary Resolution (`binaries.rs`):** Binaries (`yt-dlp`, `ffmpeg`, `ffprobe`) are resolved in priority order:
-   1. **Managed:** App-data `bin/` directory (downloaded/updated inside ReelDrop)
-   2. **Bundled:** Packaged Tauri resource binaries (`resources/bin/`, populated by release CI)
-   3. **System:** `PATH` and well-known macOS (`/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`) or Windows (`WinGet`, `Scoop`, `Chocolatey`) locations
-4. **Fast Folder Selection on macOS (`FolderPickerDialog.tsx`):** On macOS systems with iCloud Drive FileProvider stalls, the native `NSOpenPanel` XPC service (`openAndSavePanelService`) can take 30–40 seconds to open. ReelDrop avoids this by rendering an instant in-app Apple-styled folder picker on macOS backed by `tokio::task::spawn_blocking` (`list_directory` / `create_folder`), with an optional **System Picker…** fallback, while Windows uses the native OS folder dialog (`pick_directory`).
-5. **Local Data & Persistence (`settings.rs`):** Settings (`settings.json`), download history (`history.json`), and managed binaries (`bin/`) are stored in the platform's standard app-data directory:
-   - **macOS:** `~/Library/Application Support/com.reeldrop.app/`
-   - **Windows:** `%APPDATA%\com.reeldrop.app\`
-
----
+| Paste and inspect outside a text field | `Ctrl+V` | `Cmd+V` |
+| Download, Queue, History, Settings | `Ctrl+1` through `Ctrl+4` | `Cmd+1` through `Cmd+4` |
+| Settings | `Ctrl+,` | `Cmd+,` |
 
 ## Troubleshooting
 
-- **Downloads fail with `yt-dlp binary not found` or audio/video fail to merge:**
-  Open **Settings → Dependencies & Updates**, click **Re-scan**, or click **Install yt-dlp** / **Update yt-dlp** and **Install ffmpeg** / **Reinstall ffmpeg**.
-- **Downloaded MP4 has no video in macOS QuickTime Player:**
-  Use the **Best Video + Audio** or **1080p MP4** presets (these specifically select H.264 + AAC inside MP4 for QuickTime/AVFoundation compatibility, whereas **Best Raw Quality** may pick VP9/AV1).
-- **Site requires login or age verification:**
-  Open **Advanced Options → Browser Cookies (`--cookies-from-browser`)** and select a browser you are signed into.
+### Windows opens a blank window or reports a missing WebView2 runtime
 
----
+Close ReelDrop from the tray. Install the **Evergreen Bootstrapper** from [Microsoft’s WebView2 Runtime page](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) and reopen ReelDrop.
 
-## License & Upstream Attribution
+### YouTube asks me to sign in
 
-ReelDrop is built as a desktop frontend around [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) and [`FFmpeg`](https://ffmpeg.org/).
+Open the video in your browser and complete any verification. In **Queue**, select that browser on the failed item and click **Retry with cookies**. This lets yt-dlp read cookies from that browser for one attempt. The ordinary retry icon uses the job’s original settings.
+
+For a new download, **Advanced Options → Browser Cookies** applies to inspection and download. Switch it back to **None** afterward. Never send anyone your cookies or paste them into a bug report. A site can still deny access.
+
+### Downloads stop with HTTP 403 or formats are missing
+
+1. In **Settings → Dependencies & Updates**, click **Update yt-dlp**. Inspect the link again.
+2. For YouTube, check the [yt-dlp JavaScript runtime guide](https://github.com/yt-dlp/yt-dlp/wiki/EJS). If needed, [install Deno](https://docs.deno.com/runtime/getting_started/installation/) and fully quit and reopen ReelDrop. On Windows, yt-dlp looks for Deno on the system path. On macOS, ReelDrop also checks Homebrew’s usual locations.
+3. If the site reports **HTTP 429**, wait before retrying. Leave subtitle languages blank to avoid requesting every regional variant.
+
+### Audio, video, or subtitles are missing
+
+Check that FFmpeg is available in Settings. Try **Best Video + Audio** and a fresh filename so an existing download is preserved. Turning on captions in a player requires a subtitle track in the file or a compatible external caption file. Some videos have no captions.
+
+### The Mac folder picker is slow
+
+Choose a Favorite while the original folder loads or enter an absolute path. **System Picker…** opens the native macOS panel. Cancel returns to the in-app browser.
+
+## Build from source
+
+These steps are for contributors and anyone who wants to build an installer locally. Use the operating system you are building for.
+
+Install [Git](https://git-scm.com/), [Node.js 22](https://nodejs.org/) with npm, and [stable Rust](https://rustup.rs/). See [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for platform setup.
+
+- **Windows x64** — Install [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with **Desktop development with C++**, MSVC and the Windows SDK. Install WebView2 and use the `x86_64-pc-windows-msvc` Rust toolchain. Open a new PowerShell window after setup.
+- **Apple Silicon** — Run `xcode-select --install` for the Xcode Command Line Tools and use the `aarch64-apple-darwin` Rust toolchain.
+
+Run these commands in PowerShell on Windows or Terminal on macOS.
+
+```sh
+git clone https://github.com/Gianijy/ReelDrop.git
+cd ReelDrop
+npm ci
+npm run tauri dev
+```
+
+The development command starts Vite and the desktop app. Use **Settings** to install missing media tools. Press `Ctrl+C` in the terminal to stop development before packaging.
+
+### Verify the build
+
+```sh
+npm test
+npm run build
+cargo check --locked --manifest-path src-tauri/Cargo.toml
+cargo test --locked --manifest-path src-tauri/Cargo.toml
+```
+
+### Build an installer
+
+On Windows, run the following in PowerShell from the project root.
+
+```powershell
+npm run tauri build -- --target x86_64-pc-windows-msvc --bundles nsis
+Get-ChildItem .\src-tauri\target\x86_64-pc-windows-msvc\release\bundle\nsis\*.exe
+```
+
+For an MSI package, use `--bundles msi` and look in the sibling `msi` folder. See [Tauri’s Windows installer guide](https://v2.tauri.app/distribute/windows-installer/).
+
+On Apple Silicon, run the following in Terminal.
+
+```sh
+npm run tauri build -- --target aarch64-apple-darwin --bundles app,dmg
+```
+
+Look in `src-tauri/target/aarch64-apple-darwin/release/bundle/`. Local builds include only the tools present in `src-tauri/resources/bin/`. The [release workflow](.github/workflows/release.yml) populates this folder for packaged releases. It runs checks on pushes to main and pull requests. Version tags matching `v*` and manual runs also build draft releases for Windows x64 and Apple Silicon. A maintainer must publish the draft before installers appear on the public Releases page.
+
+## How ReelDrop works
+
+| Component | Responsibility |
+| --- | --- |
+| [React interface](src/components/) | Download form, queue, history, settings, and tray popover |
+| [Tauri bridge](src/lib/tauri.ts) | Typed commands and events between the frontend and Rust |
+| [Rust queue](src-tauri/src/queue.rs) | Concurrent jobs, retry options, cancellation, progress, and history |
+| [yt-dlp integration](src-tauri/src/ytdlp/) | Builds argument lists, starts yt-dlp directly, and parses progress and metadata |
+| [Tool manager](src-tauri/src/binaries.rs) | Finds managed, bundled, then system tools. Mac downloads use [Martin Riedl’s builds](https://ffmpeg.martin-riedl.de/) and [pinned checksums](src-tauri/ffmpeg-macos.sha256). |
+| [Local storage](src-tauri/src/settings.rs) | Stores settings, history and managed tools under `%APPDATA%\com.reeldrop.app\` on Windows or `~/Library/Application Support/com.reeldrop.app/` on macOS |
